@@ -1,0 +1,45 @@
+name: Daily Daft.ie Galway & Clare Feed
+
+on:
+  schedule:
+    - cron: '15 8 * * *'
+      timezone: 'Europe/Dublin'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch-daily-listings:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Fetch Galway & Clare listings (≤ €500k) from Apify
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+        run: |
+          mkdir -p public/data
+          curl -s -X POST "https://api.apify.com/v2/acts/haketa~daft-scraper/run-sync-get-dataset-items?token=${APIFY_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "startUrls": [
+                { "url": "https://www.daft.ie/property-for-sale/galway?salePrice_to=500000" },
+                { "url": "https://www.daft.ie/property-for-sale/clare?salePrice_to=500000" }
+              ],
+              "maxItems": 60,
+              "scrapeDescriptions": false
+            }' -o public/data/daily-listings.json
+
+      - name: Verify valid JSON response
+        run: |
+          python3 -c "import json; data = json.load(open('public/data/daily-listings.json')); assert isinstance(data, list) and len(data) > 0, 'Empty or invalid JSON from Apify'; print(f'Fetched {len(data)} properties')"
+
+      - name: Commit & push daily-listings.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add public/data/daily-listings.json
+          git diff --staged --quiet || git commit -m "chore: daily Daft.ie Galway & Clare listings update"
+          git push
